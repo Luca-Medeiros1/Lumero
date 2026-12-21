@@ -100,6 +100,44 @@ def _abrir_log():
         return None
 
 
+def _avisar_erro_fatal(tipo, valor, rastro):
+    """Sem terminal, um erro na abertura passaria em silêncio: mostra uma janela com ele."""
+    import tempfile
+    import traceback
+    texto = "".join(traceback.format_exception(tipo, valor, rastro))
+    arquivo = os.path.join(tempfile.gettempdir(), "lumero-erro.txt")
+    try:
+        with open(arquivo, "w", encoding="utf-8") as f:
+            f.write(texto)
+    except OSError:
+        arquivo = "(não consegui salvar)"
+    try:
+        sys.__stderr__.write(texto)
+    except Exception:
+        pass
+    resumo = f"{tipo.__name__}: {valor}"[:400]
+    mensagem = f"O Lumero não conseguiu abrir.\n\n{resumo}\n\nO erro completo foi salvo em:\n{arquivo}"
+    try:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, mensagem, "Lumero", 0x10)
+        elif sys.platform == "darwin":
+            import subprocess
+            subprocess.run(["osascript", "-e", f"display alert \"Lumero\" message {json.dumps(mensagem)} as critical"],
+                           timeout=120)
+        else:
+            import shutil
+            import subprocess
+            if shutil.which("zenity"):
+                subprocess.run(["zenity", "--error", "--title=Lumero", "--no-markup", f"--text={mensagem}"], timeout=300)
+            elif shutil.which("notify-send"):
+                subprocess.run(["notify-send", "-u", "critical", "Lumero", mensagem], timeout=10)
+    except Exception:
+        pass
+
+
+sys.excepthook = _avisar_erro_fatal
+
 # sem terminal (pythonw no Windows, app no Mac) o stdout nem existe: nada pode ir para lá
 sys.stdout = sys.stderr = SaidaParaJanela(None)
 import lumero as L  # noqa: E402  (depois de trocar o stdout)
